@@ -62,7 +62,12 @@ export async function handleResume(request: Request, env: Env, _ctx: ExecutionCo
   const filename = await getResumeFilename(env);
   const headers = new Headers(cors);
   headers.set('Content-Type', 'application/pdf');
-  headers.set('Content-Disposition', `inline; filename="${filename}"`);
+  // attachment (not inline) forces a download under the configured name instead
+  // of opening the viewer; filename* (RFC 5987) carries spaces/unicode safely.
+  headers.set(
+    'Content-Disposition',
+    `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+  );
   headers.set('Cache-Control', 'public, max-age=300');
   headers.set('ETag', `"${row?.updated_at ?? 0}"`);
 

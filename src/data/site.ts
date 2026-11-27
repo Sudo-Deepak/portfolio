@@ -10,6 +10,9 @@ export const site = {
   // In production the live resume is served by the Worker ("/resume"), so it can be
   // re-uploaded from the admin panel without a redeploy.
   resumeUrl: 'resume.pdf',
+  // Filename used when the resume is downloaded. Mirrors the Worker's
+  // RESUME_FILENAME (wrangler.toml) so the static fallback and the Worker agree.
+  resumeDownloadName: 'Deepak_Kumar_Senior_Java_Developer.pdf',
   // Cloudflare Worker backend (analytics + secure admin + resume storage).
   // After you deploy the Worker, replace this with its real URL, e.g.
   // 'https://portfolio.<your-subdomain>.workers.dev' (no trailing slash).

@@ -139,30 +139,56 @@ const jsonLd = {
           if (!links.length) return;
 
           var base = workerUrl.replace(/\/$/, '');
-          var probed = false;
+          var probe = null; // cached /health promise → exactly one Worker request per page
 
-          function upgrade() {
-            if (probed) return;
-            probed = true; // exactly one Worker request per page, and only on intent
-            var ctrl = new AbortController();
-            var timer = setTimeout(function () { ctrl.abort(); }, 1500);
-            fetch(base + '/health', { method: 'GET', mode: 'cors', signal: ctrl.signal })
-              .then(function (res) {
-                clearTimeout(timer);
-                if (res && res.ok) {
-                  links.forEach(function (a) { a.setAttribute('href', base + '/resume'); });
-                }
-              })
-              .catch(function () {
-                clearTimeout(timer);
-                /* Worker unreachable — keep the static /public link. */
+          // Resolves to the Worker /resume URL when the backend is reachable, or
+          // null (keep the static /public copy) when it is down/unreachable.
+          function resolveHref() {
+            if (!probe) {
+              probe = new Promise(function (resolve) {
+                var ctrl = new AbortController();
+                var timer = setTimeout(function () { ctrl.abort(); }, 1500);
+                fetch(base + '/health', { method: 'GET', mode: 'cors', signal: ctrl.signal })
+                  .then(function (res) {
+                    clearTimeout(timer);
+                    resolve(res && res.ok ? base + '/resume' : null);
+                  })
+                  .catch(function () {
+                    clearTimeout(timer);
+                    resolve(null);
+                  });
               });
+            }
+            return probe;
+          }
+
+          // Pre-warm on intent so most clicks resolve instantly, and swap the href
+          // in place once confirmed (lets middle-click / "open in new tab" work too).
+          function prewarm() {
+            resolveHref().then(function (href) {
+              if (href) links.forEach(function (a) { a.setAttribute('href', href); });
+            });
           }
 
           links.forEach(function (a) {
-            a.addEventListener('pointerenter', upgrade, { once: true });
-            a.addEventListener('focus', upgrade, { once: true });
-            a.addEventListener('touchstart', upgrade, { once: true, passive: true });
+            a.addEventListener('pointerenter', prewarm, { once: true });
+            a.addEventListener('focus', prewarm, { once: true });
+            a.addEventListener('touchstart', prewarm, { once: true, passive: true });
+
+            // Guarantee the Worker endpoint is used on a plain click, even when the
+            // pre-warm probe has not resolved yet (fast hover→click, or a mobile tap).
+            a.addEventListener('click', function (e) {
+              if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              if (a.dataset.resumeReady) return; // resolved → let the native anchor proceed
+              e.preventDefault();
+              resolveHref().then(function (href) {
+                if (href) a.setAttribute('href', href); // Worker up → attachment header names it
+                a.dataset.resumeReady = '1';
+                // Re-dispatch as a real anchor activation so the Worker-down fallback
+                // still honors the `download` attribute on the same-origin static copy.
+                a.click();
+              });
+            });
           });
         } catch (e) {
           /* never let this break the page */
